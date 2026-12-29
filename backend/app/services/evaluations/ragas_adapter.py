@@ -69,6 +69,7 @@ class RagasMetricAdapter:
         from ragas.llms import llm_factory
         from ragas.metrics.collections import (
             AnswerRelevancy,
+            AnswerCorrectness,
             ContextPrecision,
             ContextRecall,
             Faithfulness,
@@ -112,6 +113,12 @@ class RagasMetricAdapter:
                     embeddings or embedding_service
                 ),
             ),
+            "answer_correctness": AnswerCorrectness(
+                llm=llm,
+                embeddings=create_evaluation_embeddings(
+                    embeddings or embedding_service
+                ),
+            ),
             "context_precision": ContextPrecision(llm=llm),
             "context_recall": ContextRecall(llm=llm),
         }
@@ -129,6 +136,11 @@ class RagasMetricAdapter:
         }
         if metric_name == "answer_relevancy":
             arguments["response"] = sample.response or ""
+        elif metric_name == "answer_correctness":
+            if sample.reference is None:
+                raise ValueError("answer_correctness requires a ground-truth reference.")
+            arguments["response"] = sample.response or ""
+            arguments["reference"] = sample.reference
         else:
             arguments["retrieved_contexts"] = sample.retrieved_contexts or []
             if metric_name == "faithfulness":

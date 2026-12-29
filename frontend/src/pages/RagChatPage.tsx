@@ -35,6 +35,9 @@ export default function RagChatPage() {
   const [question, setQuestion] = useState("");
   const [topK, setTopK] = useState(5);
   const [threshold, setThreshold] = useState(0.2);
+  const [retrievalStrategy, setRetrievalStrategy] = useState<"vector" | "hybrid" | "bm25">("hybrid");
+  const [rerank, setRerank] = useState(false);
+  const [vectorWeight, setVectorWeight] = useState(0.5);
   const [selectedDocuments, setSelectedDocuments] = useState<string[]>([]);
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [sending, setSending] = useState(false);
@@ -61,6 +64,18 @@ export default function RagChatPage() {
         question: normalized,
         top_k: topK,
         similarity_threshold: threshold,
+        retrieval_strategy: retrievalStrategy,
+        rerank,
+        vector_weight: vectorWeight,
+        conversation_history: turns
+          .slice(-4)
+          .flatMap((turn) => [
+            { role: "user" as const, content: turn.question },
+            ...(turn.response
+              ? [{ role: "assistant" as const, content: turn.response.answer }]
+              : [])
+          ])
+          .slice(-8),
         ...(selectedDocuments.length ? { document_ids: selectedDocuments } : {})
       });
       setTurns((current) =>
@@ -142,6 +157,8 @@ export default function RagChatPage() {
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2.5">
                             <span className="text-[10px] text-slate-600">
                               {turn.response.provider} · {turn.response.model} · {turn.response.response_time.toFixed(2)}s
+                              {turn.response.input_tokens != null && ` · ${turn.response.input_tokens} in`}
+                              {turn.response.output_tokens != null && ` / ${turn.response.output_tokens} out`}
                             </span>
                             <button
                               type="button"
@@ -173,7 +190,7 @@ export default function RagChatPage() {
                                     {chunk.page_number !== null ? ` · page ${chunk.page_number}` : ""}
                                   </span>
                                   <span className="text-[10px] text-indigo-200">
-                                    similarity {chunk.similarity.toFixed(3)}
+                                    relevance {chunk.similarity.toFixed(3)}
                                   </span>
                                 </summary>
                                 <p className="border-t border-line px-3 py-3 text-xs leading-relaxed text-slate-400">
@@ -249,6 +266,46 @@ export default function RagChatPage() {
                 />
               </label>
               <label className="block">
+                <span className="mb-1.5 block text-[11px] font-medium text-slate-300">Search strategy</span>
+                <select
+                  value={retrievalStrategy}
+                  onChange={(event) =>
+                    setRetrievalStrategy(event.target.value as "vector" | "hybrid" | "bm25")
+                  }
+                  className="h-9 w-full rounded-lg border border-line bg-ink/70 px-3 text-xs text-slate-200 outline-none focus:border-indigo-400/50"
+                >
+                  <option value="vector">Semantic vector</option>
+                  <option value="hybrid">Hybrid · vector + BM25</option>
+                  <option value="bm25">BM25 keyword</option>
+                </select>
+              </label>
+              {retrievalStrategy === "hybrid" && (
+                <label className="block">
+                  <span className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-300">
+                    Semantic weight <span className="font-mono text-indigo-200">{vectorWeight.toFixed(2)}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={vectorWeight}
+                    onChange={(event) => setVectorWeight(Number(event.target.value))}
+                    className="w-full accent-indigo-400"
+                    aria-label="Semantic vector weight"
+                  />
+                </label>
+              )}
+              <label className="flex items-start gap-2 text-[10px] leading-relaxed text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={rerank}
+                  onChange={(event) => setRerank(event.target.checked)}
+                  className="mt-0.5 accent-indigo-400"
+                />
+                Apply local BM25 relevance reranking
+              </label>
+              <label className="block">
                 <span className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-300">
                   Similarity threshold <span className="font-mono text-indigo-200">{threshold.toFixed(2)}</span>
                 </span>
@@ -305,7 +362,7 @@ export default function RagChatPage() {
           </Panel>
           <Panel title="Grounding note">
             <p className="p-4 text-[11px] leading-relaxed text-slate-500">
-              The answer and source details shown here are returned by the backend. Similarity is the API-provided retrieval value, not a generated confidence score.
+              The answer and source details shown here are returned by the backend. Relevance is a retrieval ranking value, not a generated confidence score.
             </p>
           </Panel>
         </aside>

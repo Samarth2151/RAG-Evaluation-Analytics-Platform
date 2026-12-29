@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -188,6 +189,38 @@ def test_retrieval_applies_similarity_threshold_and_deduplicates_content() -> No
 
     assert [chunk.chunk_id for chunk in retrieved] == ["chunk-1"]
     assert retrieved[0].similarity == pytest.approx(0.9)
+
+
+def test_bm25_retrieval_scores_keyword_matches_and_normalizes_scores() -> None:
+    chunks = [
+        SimpleNamespace(
+            id="chunk-1",
+            content="BM25 is a ranking algorithm.",
+            document_id="doc-1",
+            page_number=1,
+            document=SimpleNamespace(filename="vectors.txt"),
+        ),
+        SimpleNamespace(
+            id="chunk-2",
+            content="BM25 ranks documents by term frequency and rarity.",
+            document_id="doc-2",
+            page_number=None,
+            document=SimpleNamespace(filename="keywords.txt"),
+        ),
+        SimpleNamespace(
+            id="chunk-3",
+            content="A generic note about storage.",
+            document_id="doc-3",
+            page_number=None,
+            document=SimpleNamespace(filename="other.txt"),
+        ),
+    ]
+
+    scores = RetrievalService._bm25_scores("BM25 term frequency", chunks)
+
+    assert scores["chunk-2"] == pytest.approx(1.0)
+    assert 0 < scores["chunk-1"] < scores["chunk-2"]
+    assert "chunk-3" not in scores
 
 
 def test_chroma_persistence_metadata_query_and_document_deletion(

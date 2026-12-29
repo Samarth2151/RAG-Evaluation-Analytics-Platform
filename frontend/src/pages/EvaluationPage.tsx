@@ -24,7 +24,7 @@ import type {
   EvaluationRun,
   EvaluationSummary
 } from "../types/api";
-import { formatDate, metricDefinitions, metricValue } from "../utils/format";
+import { evaluationMetricDefinitions, formatDate, metricValue } from "../utils/format";
 
 interface EvaluationHomeData {
   datasets: EvaluationDataset[];
@@ -36,8 +36,8 @@ interface SelectedEvaluation {
   results: EvaluationResult[];
 }
 
-const metrics = metricDefinitions;
-const defaultMetrics = metrics.map(({ key }) => key);
+const metrics = evaluationMetricDefinitions;
+const defaultMetrics = metrics.slice(0, 4).map(({ key }) => key);
 
 export default function EvaluationPage() {
   const { notify } = useToast();
@@ -154,7 +154,7 @@ export default function EvaluationPage() {
       <PageHeader
         eyebrow="Measure quality"
         title="Evaluation"
-        description="Run RAGAS metrics against a real dataset and inspect persisted per-sample results."
+        description="Run RAGAS and application-level metrics against a real dataset and inspect persisted per-sample results."
         actions={
           <Button onClick={refresh} aria-label="Refresh evaluations">
             <RefreshCw size={13} aria-hidden="true" /> Refresh
@@ -204,7 +204,7 @@ export default function EvaluationPage() {
                   <fieldset>
                     <legend className="mb-2 text-[11px] font-medium text-slate-300">Metrics to execute</legend>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {metrics.map(({ key, label }) => (
+                      {metrics.map(({ key, label, description, kind }) => (
                         <label
                           key={key}
                           className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-white/[0.02] px-3 py-2.5 text-xs text-slate-300 hover:bg-white/[0.04]"
@@ -215,7 +215,9 @@ export default function EvaluationPage() {
                             onChange={() => toggleMetric(key)}
                             className="accent-indigo-400"
                           />
-                          {label}
+                          <span title={description}>
+                            {label} <span className="text-[9px] text-slate-600">· {kind}</span>
+                          </span>
                         </label>
                       ))}
                     </div>
@@ -375,11 +377,12 @@ export default function EvaluationPage() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {metrics.map(({ key, label }) => (
+                {metrics.map(({ key, label, description, kind }) => (
                   <MetricScore
                     key={key}
-                    label={label}
+                    label={`${label} · ${kind}`}
                     score={metricValue(selected.summary, key)}
+                    description={description}
                   />
                 ))}
               </div>
@@ -463,6 +466,10 @@ function resultScore(
         ? result.answer_relevancy_score
         : key === "context_precision"
           ? result.context_precision_score
-          : result.context_recall_score;
+          : key === "context_recall"
+          ? result.context_recall_score
+          : key === "answer_correctness"
+            ? result.answer_correctness_score
+            : result.custom_metrics?.[key];
   return score == null ? "—" : score.toFixed(3);
 }

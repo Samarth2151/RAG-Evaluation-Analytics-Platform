@@ -345,6 +345,70 @@ def test_partial_metric_failure_is_recorded_without_provider_details(
     assert "private provider detail" not in result["error_message"]
 
 
+def test_custom_evaluation_metrics_are_scored_and_missing_references_stay_null(
+    evaluation_client,
+) -> None:
+    dataset_id = _create_dataset(evaluation_client, name="custom metric checks")
+    _add_sample(
+        evaluation_client,
+        dataset_id,
+        expected_context=["The project code is Cedar-418."],
+    )
+    run = evaluation_client.post(
+        "/api/v1/evaluations/run",
+        json={
+            "dataset_id": dataset_id,
+            "metrics": [
+                "context_relevance",
+                "citation_accuracy",
+                "retrieval_hit_rate",
+                "retrieval_mrr",
+            ],
+        },
+    ).json()
+    result = evaluation_client.get(
+        f"/api/v1/evaluations/{run['id']}/results"
+    ).json()["items"][0]
+
+    assert result["custom_metrics"] == {
+        "context_relevance": 1.0,
+        "citation_accuracy": 0.0,
+        "retrieval_hit_rate": 1.0,
+        "retrieval_mrr": 1.0,
+    }
+
+    summary = evaluation_client.get(
+        f"/api/v1/evaluations/{run['id']}/summary"
+    ).json()
+    assert summary["average_custom_metrics"]["retrieval_mrr"] == 1.0
+
+
+def test_reference_dependent_metrics_remain_unavailable_without_ground_truth(
+    evaluation_client,
+) -> None:
+    dataset_id = _create_dataset(evaluation_client, name="missing reference")
+    _add_sample(
+        evaluation_client,
+        dataset_id,
+        ground_truth=None,
+        expected_context=None,
+    )
+    run = evaluation_client.post(
+        "/api/v1/evaluations/run",
+        json={
+            "dataset_id": dataset_id,
+            "metrics": ["answer_correctness", "retrieval_hit_rate", "retrieval_mrr"],
+        },
+    ).json()
+    result = evaluation_client.get(
+        f"/api/v1/evaluations/{run['id']}/results"
+    ).json()["items"][0]
+
+    assert result["answer_correctness_score"] is None
+    assert result["custom_metrics"] == {}
+    assert result["status"] == "failed"
+
+
 def test_evaluation_validation_empty_dataset_and_provider_failure(
     evaluation_client,
     monkeypatch,

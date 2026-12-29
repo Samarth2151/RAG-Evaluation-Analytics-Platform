@@ -105,7 +105,7 @@ def test_legacy_create_all_database_is_adopted_without_losing_records(tmp_path) 
             ) == "Legacy"
             assert "background_jobs" in inspect(connection).get_table_names()
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "96130ed671fe"
+                "c36f0f3a14c2"
             )
     finally:
         engine.dispose()

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from "recharts";
 import { FlaskConical, Play, RefreshCw, Trash2 } from "lucide-react";
 
 import EmptyState from "../components/EmptyState";
@@ -23,8 +32,8 @@ import type {
   ExperimentListItem,
   ModelSelection
 } from "../types/advanced";
-import type { EvaluationDataset } from "../types/api";
-import { formatDate, metricDefinitions } from "../utils/format";
+import type { EvaluationDataset, EvaluationMetric } from "../types/api";
+import { evaluationMetricDefinitions, formatDate, metricValue } from "../utils/format";
 
 interface ExperimentHome {
   datasets: EvaluationDataset[];
@@ -37,7 +46,7 @@ const initialModels: ModelSelection[] = [
   { provider: "ollama", model_name: "" },
   { provider: "gemini", model_name: "" }
 ];
-const defaultMetrics = metricDefinitions.map(({ key }) => key);
+const defaultMetrics = evaluationMetricDefinitions.slice(0, 4).map(({ key }) => key);
 
 export default function ExperimentsPage() {
   const { notify } = useToast();
@@ -64,6 +73,7 @@ export default function ExperimentsPage() {
   const [compareB, setCompareB] = useState("");
   const [compared, setCompared] = useState<Experiment[] | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [leaderboardMetric, setLeaderboardMetric] = useState<EvaluationMetric>("answer_relevancy");
   const { data: activeJob } = useJobStatus(activeJobId);
 
   useEffect(() => {
@@ -207,6 +217,27 @@ export default function ExperimentsPage() {
 
   const datasets = data?.datasets ?? [];
   const completedExperiments = data?.experiments.filter(({ status }) => status === "completed") ?? [];
+  const leaderboard = useMemo(
+    () =>
+      (compared ?? [])
+        .flatMap((experiment) =>
+          experiment.results.flatMap((result) => {
+            const score = result.summary
+              ? metricValue(result.summary, leaderboardMetric)
+              : null;
+            return score == null
+              ? []
+              : [{
+                  label: `${experiment.name} · ${result.model_name}`,
+                  score,
+                  strategy: experiment.configuration.retrieval_strategy ?? "vector",
+                  rerank: experiment.configuration.rerank ?? false
+                }];
+          })
+        )
+        .sort((left, right) => right.score - left.score),
+    [compared, leaderboardMetric]
+  );
 
   return (
     <>
@@ -446,33 +477,78 @@ export default function ExperimentsPage() {
               </Button>
             </div>
             {compared && (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left">
-                  <thead className="text-[10px] uppercase tracking-wider text-slate-600">
-                    <tr>
-                      <th className="py-2 font-medium">Experiment · model</th>
-                      {metricDefinitions.map(({ key, label }) => (
-                        <th key={key} className="px-2 py-2 font-medium">{label}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line/80">
-                    {compared.flatMap((experiment) =>
-                      experiment.results.map((result) => (
-                        <tr key={`${experiment.id}-${result.id}`} className="text-xs">
-                          <td className="py-3 pr-3 text-slate-300">
-                            {experiment.name} · {result.model_provider}/{result.model_name}
-                          </td>
-                          {metricDefinitions.map(({ key }) => (
-                            <td key={key} className="px-2 py-3 text-slate-400">
-                              {result.summary ? scoreFor(result.summary, key) : "Unavailable"}
+              <div className="space-y-5">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[760px] text-left">
+                    <thead className="text-[10px] uppercase tracking-wider text-slate-600">
+                      <tr>
+                        <th className="py-2 font-medium">Experiment · model</th>
+                        {evaluationMetricDefinitions.map(({ key, label, description }) => (
+                          <th key={key} title={description} className="px-2 py-2 font-medium">{label}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line/80">
+                      {compared.flatMap((experiment) =>
+                        experiment.results.map((result) => (
+                          <tr key={`${experiment.id}-${result.id}`} className="text-xs">
+                            <td className="py-3 pr-3 text-slate-300">
+                              {experiment.name} · {result.model_provider}/{result.model_name}
                             </td>
-                          ))}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                            {evaluationMetricDefinitions.map(({ key }) => (
+                              <td key={key} className="px-2 py-3 text-slate-400">
+                                {result.summary ? scoreFor(result.summary, key) : "Unavailable"}
+                              </td>
+                            ))}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="rounded-xl border border-line bg-white/[0.02] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-semibold text-slate-200">Experiment leaderboard</h3>
+                      <p className="mt-1 text-[10px] text-slate-500">Sorted by persisted scores on the selected metric.</p>
+                    </div>
+                    <select
+                      value={leaderboardMetric}
+                      onChange={(event) => setLeaderboardMetric(event.target.value as EvaluationMetric)}
+                      className={fieldClass}
+                      aria-label="Leaderboard metric"
+                    >
+                      {evaluationMetricDefinitions.map(({ key, label }) => (
+                        <option key={key} value={key}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {!leaderboard.length ? (
+                    <p className="mt-4 text-xs text-slate-500">No stored scores are available for this metric.</p>
+                  ) : (
+                    <>
+                      <div className="mt-4 h-[260px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={leaderboard} layout="vertical" margin={{ top: 4, right: 12, left: 12, bottom: 4 }}>
+                            <CartesianGrid stroke="#1b263b" strokeDasharray="3 3" horizontal={false} />
+                            <XAxis type="number" domain={[0, 1]} tick={{ fill: "#8793aa", fontSize: 10 }} />
+                            <YAxis type="category" dataKey="label" width={180} tick={{ fill: "#8793aa", fontSize: 9 }} />
+                            <Tooltip contentStyle={{ background: "#0d1527", border: "1px solid #26334a", borderRadius: 10, fontSize: 11 }} />
+                            <Bar dataKey="score" name="Score" fill="#818cf8" radius={[0, 4, 4, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <ol className="mt-3 divide-y divide-line/70">
+                        {leaderboard.map((entry, index) => (
+                          <li key={`${entry.label}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[10px]">
+                            <span className="text-slate-300">#{index + 1} · {entry.label}</span>
+                            <span className="text-slate-500">{entry.strategy}{entry.rerank ? " · reranked" : ""} · {entry.score.toFixed(3)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -507,15 +583,8 @@ function ExperimentSelector({
 
 function scoreFor(
   summary: NonNullable<Experiment["results"][number]["summary"]>,
-  metric: (typeof metricDefinitions)[number]["key"]
+  metric: (typeof evaluationMetricDefinitions)[number]["key"]
 ): string {
-  const value =
-    metric === "faithfulness"
-      ? summary.average_faithfulness
-      : metric === "answer_relevancy"
-        ? summary.average_answer_relevancy
-        : metric === "context_precision"
-          ? summary.average_context_precision
-          : summary.average_context_recall;
+  const value = metricValue(summary, metric);
   return value == null ? "Unavailable" : value.toFixed(3);
 }

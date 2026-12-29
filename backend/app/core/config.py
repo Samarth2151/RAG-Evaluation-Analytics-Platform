@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     chromadb_persist_directory: Path = PROJECT_ROOT / "storage" / "chroma"
     retrieval_top_k: int = Field(default=5, ge=1, le=50)
+    retrieval_vector_weight: float = Field(default=0.5, ge=0.0, le=1.0)
     similarity_threshold: float = Field(default=0.15, ge=0.0, le=1.0)
     generation_temperature: float = Field(default=0.0, ge=0.0, le=1.0)
     ai_timeout_seconds: int = Field(default=60, ge=1, le=600)

@@ -1,6 +1,6 @@
 import StatusBadge from "../ui/StatusBadge";
 import type { ModelExecutionResult } from "../../types/advanced";
-import { metricDefinitions, metricValue } from "../../utils/format";
+import { evaluationMetricDefinitions, metricValue } from "../../utils/format";
 
 export default function ModelResultsTable({
   results
@@ -13,8 +13,8 @@ export default function ModelResultsTable({
         <thead className="border-b border-line text-[10px] uppercase tracking-wider text-slate-600">
           <tr>
             <th className="px-3 py-3 font-medium">Model</th>
-            {metricDefinitions.map(({ key, label }) => (
-              <th key={key} className="px-3 py-3 font-medium">{label}</th>
+            {evaluationMetricDefinitions.map(({ key, label, description, kind }) => (
+              <th key={key} title={description} className="px-3 py-3 font-medium">{label} · {kind}</th>
             ))}
             <th className="px-3 py-3 font-medium">LLM latency</th>
             <th className="px-3 py-3 font-medium">Tokens · in/out</th>
@@ -28,7 +28,7 @@ export default function ModelResultsTable({
                 <p className="mt-1 text-[10px] text-slate-500">{result.model_provider}</p>
                 <div className="mt-2"><StatusBadge status={result.status} /></div>
               </td>
-              {metricDefinitions.map(({ key }) => (
+              {evaluationMetricDefinitions.map(({ key }) => (
                 <td key={key} className="px-3 py-3 text-slate-300">
                   {formatScore(result.summary ? metricValue(result.summary, key) : null)}
                 </td>

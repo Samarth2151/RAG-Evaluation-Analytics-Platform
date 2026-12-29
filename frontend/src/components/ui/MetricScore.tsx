@@ -3,14 +3,16 @@ import type { ReactNode } from "react";
 export default function MetricScore({
   label,
   score,
-  caption
+  caption,
+  description
 }: {
   label: string;
   score: number | null | undefined;
   caption?: ReactNode;
+  description?: string;
 }) {
   return (
-    <div className="rounded-xl border border-line bg-white/[0.02] p-4">
+    <div title={description} className="rounded-xl border border-line bg-white/[0.02] p-4">
       <p className="text-[11px] font-medium text-slate-400">{label}</p>
       <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-100">
         {score == null || !Number.isFinite(score) ? "—" : score.toFixed(3)}

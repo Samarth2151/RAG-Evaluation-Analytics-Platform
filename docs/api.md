@@ -42,11 +42,18 @@ Request:
   "top_k": 5,
   "similarity_threshold": 0.15,
   "document_ids": ["paste-document-uuid-here"],
-  "model": "llama3.2"
+  "model": "llama3.2",
+  "retrieval_strategy": "hybrid",
+  "rerank": true,
+  "vector_weight": 0.5,
+  "conversation_history": [
+    {"role": "user", "content": "What does the report say about reliability?"},
+    {"role": "assistant", "content": "It describes reliability testing [1]."}
+  ]
 }
 ```
 
-`question` is required. `top_k` (1–100), `similarity_threshold` (0–1), `document_ids`, and `model` are optional. Omitted retrieval options use `RETRIEVAL_TOP_K` and `SIMILARITY_THRESHOLD`. The returned similarity is derived from Chroma cosine distance (`max(0, 1 - distance)`).
+`question` is required. `top_k` (1–100), `similarity_threshold` (0–1), `document_ids`, `model`, `retrieval_strategy`, `rerank`, `vector_weight`, and up to eight recent conversation messages are optional. Strategies are `vector` (backward-compatible default), `hybrid` (Chroma cosine similarity and SQLite-backed BM25), and `bm25`. Hybrid vector weight is configurable from 0 to 1; `RETRIEVAL_VECTOR_WEIGHT` is the server default. Optional reranking is a lightweight local BM25 relevance pass, not a separately downloaded cross-encoder. Contextual history is used to enrich retrieval and preserve prior turns in generation. Similarity/relevance values are normalized to 0–1 and remain ranking signals, not answer confidence.
 
 Response:
 
@@ -96,6 +103,7 @@ Set values in `backend/.env` (see `backend/.env.example`):
 | `GEMINI_API_KEY` | unset | Required only for the Gemini provider; never returned or logged |
 | `CHROMADB_PERSIST_DIRECTORY` | `storage/chroma` | Local persistent vector database |
 | `RETRIEVAL_TOP_K` | `5` | Default maximum retrieved chunks |
+| `RETRIEVAL_VECTOR_WEIGHT` | `0.5` | Semantic weight for hybrid retrieval (0–1) |
 | `SIMILARITY_THRESHOLD` | `0.15` | Default minimum normalized similarity |
 | `GENERATION_TEMPERATURE` | `0.0` | Chat generation temperature |
 | `AI_TIMEOUT_SECONDS` | `60` | Provider request timeout |
@@ -219,7 +227,7 @@ Imports are UTF-8 (a BOM is accepted), capped by `EVALUATION_IMPORT_MAX_SIZE_MB`
 }
 ```
 
-`metrics` defaults to all four supported metrics and must contain unique metric names. `top_k`, `similarity_threshold`, and `model` configure the existing RAG query. `evaluation_provider` and `evaluation_model` configure the RAGAS judge independently of the generation model. If omitted, they use `EVALUATION_PROVIDER` / `EVALUATION_MODEL`, then fall back to the configured chat provider/model. Supported providers are `ollama` and `gemini`.
+`metrics` defaults to the four existing RAGAS metrics and may select any unique combination of `faithfulness`, `answer_relevancy`, `context_precision`, `context_recall`, `answer_correctness`, `context_relevance`, `citation_accuracy`, `retrieval_hit_rate`, and `retrieval_mrr`. `answer_correctness` is a RAGAS metric and requires a ground-truth answer. `context_relevance` measures non-stopword query-term coverage in retrieved context. `citation_accuracy` is the fraction of `[n]` citation markers that point to returned sources. Retrieval hit rate and MRR use expected contexts and mark missing references unavailable. `top_k`, `similarity_threshold`, `retrieval_strategy`, `rerank`, `vector_weight`, and `model` configure the RAG query. `evaluation_provider` and `evaluation_model` configure the RAGAS judge independently of the generation model. If omitted, they use `EVALUATION_PROVIDER` / `EVALUATION_MODEL`, then fall back to the configured chat provider/model. Supported providers are `ollama` and `gemini`.
 
 | Method and path | Success | Behavior |
 | --- | --- | --- |
@@ -231,7 +239,7 @@ Imports are UTF-8 (a BOM is accepted), capped by `EVALUATION_IMPORT_MAX_SIZE_MB`
 
 Run states are `running`, `completed`, `partial`, or `failed`; sample result states are `completed`, `partial`, or `failed`. Each generated answer, retrieved context, score, and safe error is committed as the sample is processed. A provider or metric error does not erase successful results. Context precision and context recall are skipped when a ground-truth answer is absent; faithfulness and context metrics are skipped when no context was retrieved. These unavailable scores remain `null`. Expected contexts are preserved as sample data but are not substituted for ground-truth answers.
 
-RAGAS scores are persisted and returned on a 0–1 scale. Values outside that range are clamped; non-finite values are treated as metric failures. `completed_samples` counts samples with at least one successfully computed selected metric (including partial results), while `failed_samples` counts samples for which no selected metric was scored.
+RAGAS and application-level scores are persisted separately and returned on a 0–1 scale. Custom scores are stored under `custom_metrics`; answer correctness has its own score field. Values outside the range are clamped; non-finite RAGAS values are treated as metric failures. `completed_samples` counts samples with at least one successfully computed selected metric (including partial results), while `failed_samples` counts samples for which no selected metric was scored.
 
 ### Evaluation configuration
 
@@ -291,7 +299,7 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/v1/evaluations/$($evaluation.id)/su
 | `GET /api/v1/analytics/datasets?start_date=...&end_date=...&offset=0&limit=100` | `200` | Per-dataset evaluation/sample counts and available metric averages. |
 | `GET /api/v1/analytics/performance?start_date=...&end_date=...&offset=0&limit=100` | `200` | Request/sample status counts, stage durations, and provider-reported token usage. |
 
-Comparison and experiment request models use `provider` (`ollama` or `gemini`) and `model_name`. The shared `configuration` accepts unique metric names, optional `top_k` and `similarity_threshold`, and optional evaluator provider/model. Dates must be valid ISO calendar dates; an end date earlier than the start date returns `422`. Missing averages and unavailable provider usage remain `null`. Ollama model choices can be discovered through `GET /api/v1/models/ollama`; manual identifiers and Gemini model identifiers remain supported.
+Comparison and experiment request models use `provider` (`ollama` or `gemini`) and `model_name`. The shared `configuration` accepts unique metric names, optional `top_k`, `similarity_threshold`, retrieval strategy, BM25 reranking, hybrid vector weight, and evaluator provider/model. Models within an experiment or comparison use the same saved evaluation dataset and shared configuration; separate saved experiments can compare configurations. Dates must be valid ISO calendar dates; an end date earlier than the start date returns `422`. Missing averages and unavailable provider usage remain `null`. Ollama model choices can be discovered through `GET /api/v1/models/ollama`; manual identifiers and Gemini model identifiers remain supported.
 
 See [phase-6.md](phase-6.md) for request examples, status/error behavior, persistence semantics, and metric retry details.
 
@@ -334,8 +342,8 @@ Evaluation progress reports completed sample count; experiment progress reports 
 
 ## Migrations, limits, and security boundary
 
-Run `python -m alembic upgrade head` from `backend\` to apply schema migrations explicitly; application startup also applies pending upgrades. A compatible unversioned Phase 0–6 SQLite database is validated, stamped at the baseline, and upgraded additively. Back up the database before migration. `python -m alembic downgrade 1ae1058a0561` removes the Phase 7 jobs table only if it has no rows. Downgrading below the Phase 6 baseline is intentionally refused to protect user data.
+Run `python -m alembic upgrade head` from `backend\` to apply schema migrations explicitly; application startup also applies pending upgrades. A compatible unversioned Phase 0–6 SQLite database is validated, stamped at the baseline, and upgraded additively. Back up the database before migration. The latest migration adds answer-correctness and custom-metric storage to evaluation results. Downgrading to the Phase 6 baseline removes the extended metric fields and the Phase 7 jobs table only when job records are absent. Downgrading below the Phase 6 baseline is intentionally refused to protect user data.
 
 `MAX_REQUEST_SIZE_MB` limits non-document JSON bodies (default 10 MiB); document uploads use `MAX_UPLOAD_SIZE_MB` plus bounded multipart overhead. CSV exports escape formula-leading text. CORS uses explicit `CORS_ORIGINS`; wildcard origins are rejected. There is no authentication: bind local development and Compose ports to localhost, and deploy behind a properly secured network boundary if remote access is required. Do not expose Ollama or SQLite storage through the frontend.
 
-The Compose setup runs the app and frontend only. Ollama must be reachable at the configured `OLLAMA_BASE_URL` from the backend container; Google Gemini requires `GEMINI_API_KEY` in the backend environment. Neither provider is bundled or assumed to exist inside a production container.
+The Compose setup runs the app and frontend only. Both containers have health checks; the frontend waits for backend database readiness and both restart unless explicitly stopped. SQLite, uploaded documents, and Chroma vectors persist in the `rag-storage` named volume mounted at `/app/storage`. Ollama must be reachable at the configured `OLLAMA_BASE_URL` from the backend container; on Docker Desktop the default uses `host.docker.internal`. Verify with `docker compose ps` and `Invoke-RestMethod http://127.0.0.1:8000/api/v1/ready`. Google Gemini requires `GEMINI_API_KEY` in the backend environment. Neither provider is bundled or assumed to exist inside a production container.

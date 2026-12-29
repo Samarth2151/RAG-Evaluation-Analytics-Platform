@@ -13,6 +13,9 @@ export interface EvaluationRequest {
   metrics: EvaluationMetric[];
   top_k?: number;
   similarity_threshold?: number;
+  retrieval_strategy?: "vector" | "hybrid" | "bm25";
+  rerank?: boolean;
+  vector_weight?: number;
   model?: string;
   model_provider?: "ollama" | "gemini";
   evaluation_provider?: "ollama" | "gemini";

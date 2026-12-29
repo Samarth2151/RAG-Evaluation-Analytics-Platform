@@ -1,13 +1,14 @@
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 
 from app.core.config import settings
+from app.schemas.rag import ConversationMessage
 from app.services.rag.errors import (
     ModelUnavailableError,
     ProviderUnavailableError,
@@ -90,6 +91,7 @@ class LLMService:
         *,
         model: str | None = None,
         provider: LLMProvider | None = None,
+        conversation_history: Sequence[ConversationMessage] = (),
     ) -> LLMGeneration:
         context = json.dumps(
             [
@@ -106,10 +108,14 @@ class LLMService:
             ensure_ascii=False,
             separators=(",", ":"),
         )
-        messages = [
-            SystemMessage(content=f"{RAG_SYSTEM_PROMPT}\n\nSources JSON:\n{context}"),
-            HumanMessage(content=question),
-        ]
+        messages = [SystemMessage(content=f"{RAG_SYSTEM_PROMPT}\n\nSources JSON:\n{context}")]
+        messages.extend(
+            HumanMessage(content=message.content)
+            if message.role == "user"
+            else AIMessage(content=message.content)
+            for message in conversation_history
+        )
+        messages.append(HumanMessage(content=question))
         try:
             result = self._create_model(
                 self.selected_model(model),

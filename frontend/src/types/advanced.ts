@@ -24,6 +24,9 @@ export interface ExperimentConfiguration {
   metrics: EvaluationMetric[];
   top_k?: number;
   similarity_threshold?: number;
+  retrieval_strategy?: "vector" | "hybrid" | "bm25";
+  rerank?: boolean;
+  vector_weight?: number;
   evaluation_provider?: AIProvider;
   evaluation_model?: string;
 }

@@ -158,6 +158,50 @@ def test_chat_restricts_retrieval_to_selected_documents(rag_client, monkeypatch)
     } == {second_id}
 
 
+def test_chat_supports_hybrid_and_bm25_retrieval_with_reranking(
+    rag_client,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        llm_service,
+        "generate_with_usage",
+        Mock(
+            return_value=LLMGeneration(
+                answer="The system combines BM25 and vector search [1].",
+                input_tokens=12,
+                output_tokens=8,
+            )
+        ),
+    )
+    uploaded = _upload(
+        rag_client,
+        "hybrid.txt",
+        b"BM25 keyword ranking combines with semantic vector search.",
+    )
+    document_id = uploaded.json()["id"]
+    rag_client.post(f"/api/v1/documents/{document_id}/process")
+
+    for strategy in ("hybrid", "bm25"):
+        response = rag_client.post(
+            "/api/v1/chat/query",
+            json={
+                "question": "How does BM25 keyword ranking work?",
+                "document_ids": [document_id],
+                "retrieval_strategy": strategy,
+                "rerank": True,
+                "vector_weight": 0.65,
+                "top_k": 2,
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json()["retrieved_chunks"][0]["document_id"] == document_id
+        assert (
+            response.json()["sources"][0]["filename"]
+            == response.json()["retrieved_chunks"][0]["filename"]
+        )
+
+
 def test_chat_provider_failure_returns_safe_service_unavailable(
     rag_client,
     monkeypatch,

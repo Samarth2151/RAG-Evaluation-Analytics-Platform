@@ -41,6 +41,10 @@ def query_documents(
                 else None
             ),
             model=request.model,
+            retrieval_strategy=request.retrieval_strategy,
+            rerank=request.rerank,
+            vector_weight=request.vector_weight,
+            conversation_history=request.conversation_history,
         )
     except ApplicationError as exc:
         try:

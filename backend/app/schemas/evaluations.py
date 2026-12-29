@@ -16,6 +16,11 @@ EvaluationMetric = Literal[
     "answer_relevancy",
     "context_precision",
     "context_recall",
+    "answer_correctness",
+    "context_relevance",
+    "citation_accuracy",
+    "retrieval_hit_rate",
+    "retrieval_mrr",
 ]
 EvaluationProvider = Literal["ollama", "gemini"]
 EvaluationRunStatus = Literal["running", "completed", "partial", "failed"]
@@ -227,10 +232,13 @@ class EvaluationRunRequest(BaseModel):
     dataset_id: UUID
     metrics: Annotated[
         list[EvaluationMetric],
-        Field(min_length=1, max_length=4),
+        Field(min_length=1, max_length=9),
     ] = Field(default_factory=lambda: list(DEFAULT_EVALUATION_METRICS))
     top_k: Annotated[int | None, Field(ge=1, le=100)] = None
     similarity_threshold: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
+    retrieval_strategy: Literal["vector", "hybrid", "bm25"] = "vector"
+    rerank: bool = False
+    vector_weight: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
     model: Annotated[str | None, Field(min_length=1, max_length=255)] = None
     model_provider: EvaluationProvider | None = None
     evaluation_provider: EvaluationProvider | None = None
@@ -298,6 +306,8 @@ class EvaluationResultResponse(BaseModel):
     answer_relevancy_score: float | None
     context_precision_score: float | None
     context_recall_score: float | None
+    answer_correctness_score: float | None = None
+    custom_metrics: dict[str, float | None] = Field(default_factory=dict)
     execution_time: float | None
     status: EvaluationResultStatus
     error_message: str | None
@@ -321,4 +331,6 @@ class EvaluationSummaryResponse(BaseModel):
     average_answer_relevancy: float | None
     average_context_precision: float | None
     average_context_recall: float | None
+    average_answer_correctness: float | None = None
+    average_custom_metrics: dict[str, float | None] = Field(default_factory=dict)
     average_execution_time: float | None

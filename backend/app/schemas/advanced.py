@@ -39,7 +39,7 @@ class ModelSelection(BaseModel):
 class ExperimentConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    metrics: Annotated[list[EvaluationMetric], Field(min_length=1, max_length=4)] = (
+    metrics: Annotated[list[EvaluationMetric], Field(min_length=1, max_length=9)] = (
         Field(
             default_factory=lambda: [
                 "faithfulness",
@@ -51,6 +51,9 @@ class ExperimentConfiguration(BaseModel):
     )
     top_k: Annotated[int | None, Field(ge=1, le=100)] = None
     similarity_threshold: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
+    retrieval_strategy: Literal["vector", "hybrid", "bm25"] = "vector"
+    rerank: bool = False
+    vector_weight: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
     evaluation_provider: EvaluationProvider | None = None
     evaluation_model: Annotated[str | None, Field(min_length=1, max_length=255)] = None
 

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import re
 from collections.abc import Callable, Iterable, Sequence
 from statistics import fmean
 from time import perf_counter
@@ -35,6 +36,18 @@ from app.services.evaluations.ragas_adapter import (
 from app.services.rag.pipeline import RAGPipeline, rag_pipeline
 
 logger = logging.getLogger(__name__)
+CUSTOM_METRICS = {
+    "context_relevance",
+    "citation_accuracy",
+    "retrieval_hit_rate",
+    "retrieval_mrr",
+}
+TOKEN_PATTERN = re.compile(r"[a-z0-9]+", re.IGNORECASE)
+_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+    "how", "in", "is", "it", "of", "on", "or", "that", "the", "this",
+    "to", "was", "what", "when", "where", "which", "who", "why", "with",
+}
 RETRYABLE_SCORER_ERRORS = (
     InstructorRetryException,
     APIConnectionError,
@@ -238,6 +251,7 @@ class EvaluationService:
         answer: str | None = None
         retrieved_contexts: list[str] = []
         score_values: dict[EvaluationMetric, float] = {}
+        custom_metric_values: dict[str, float | None] = {}
         issues: list[str] = []
 
         try:
@@ -248,6 +262,9 @@ class EvaluationService:
                 similarity_threshold=request.similarity_threshold,
                 model=request.model,
                 provider=evaluation_run.model_provider,
+                retrieval_strategy=request.retrieval_strategy,
+                rerank=request.rerank,
+                vector_weight=request.vector_weight,
             )
             answer = rag_result.answer
             retrieved_contexts = [
@@ -268,6 +285,7 @@ class EvaluationService:
                 answer=None,
                 retrieved_contexts=[],
                 scores=score_values,
+                custom_metrics=custom_metric_values,
                 started=started,
                 issues=["RAG generation failed for this sample."],
             )
@@ -297,6 +315,23 @@ class EvaluationService:
         for metric in request.metrics:
             if metric == "faithfulness" and not retrieved_contexts:
                 issues.append("Faithfulness requires retrieved contexts.")
+                continue
+            if metric in CUSTOM_METRICS:
+                score = self._custom_metric(
+                    metric,
+                    question=sample.question,
+                    answer=answer,
+                    retrieved_contexts=retrieved_contexts,
+                    expected_contexts=sample.expected_context,
+                )
+                if score is None:
+                    issues.append(f"{metric} requires applicable evaluation data.")
+                else:
+                    score_values[metric] = score
+                    custom_metric_values[metric] = score
+                continue
+            if metric == "answer_correctness" and sample.ground_truth is None:
+                issues.append("answer_correctness requires a ground-truth reference.")
                 continue
             if metric in {"context_precision", "context_recall"}:
                 if sample.ground_truth is None:
@@ -349,6 +384,7 @@ class EvaluationService:
             answer=answer,
             retrieved_contexts=retrieved_contexts,
             scores=score_values,
+            custom_metrics=custom_metric_values,
             started=started,
             issues=issues,
         )
@@ -401,6 +437,75 @@ class EvaluationService:
         return f"{metric} could not be scored ({type(exc).__name__})."
 
     @staticmethod
+    def _custom_metric(
+        metric: str,
+        *,
+        question: str,
+        answer: str,
+        retrieved_contexts: list[str],
+        expected_contexts: list[str] | None,
+    ) -> float | None:
+        if metric == "context_relevance":
+            if not retrieved_contexts:
+                return None
+            query_terms = {
+                token.casefold()
+                for token in TOKEN_PATTERN.findall(question)
+                if token.casefold() not in _STOP_WORDS
+            }
+            if not query_terms:
+                return None
+            relevance = [
+                len(query_terms.intersection(
+                    token.casefold() for token in TOKEN_PATTERN.findall(context)
+                )) / len(query_terms)
+                for context in retrieved_contexts
+            ]
+            return fmean(relevance)
+        if metric == "citation_accuracy":
+            if not retrieved_contexts:
+                return None
+            citations = re.findall(r"\[(\d+)\]", answer)
+            if not citations:
+                return 0.0
+            valid = sum(
+                1 <= int(citation) <= len(retrieved_contexts)
+                for citation in citations
+            )
+            return valid / len(citations)
+        if metric in {"retrieval_hit_rate", "retrieval_mrr"}:
+            if not expected_contexts or not retrieved_contexts:
+                return None
+            expected_tokens = [
+                {
+                    token.casefold()
+                    for token in TOKEN_PATTERN.findall(context)
+                    if token.casefold() not in _STOP_WORDS
+                }
+                for context in expected_contexts
+            ]
+            ranks = []
+            for rank, retrieved in enumerate(retrieved_contexts, start=1):
+                retrieved_tokens = {
+                    token.casefold()
+                    for token in TOKEN_PATTERN.findall(retrieved)
+                    if token.casefold() not in _STOP_WORDS
+                }
+                if any(
+                    expected
+                    and (
+                        len(expected.intersection(retrieved_tokens)) / len(expected)
+                        >= 0.5
+                    )
+                    for expected in expected_tokens
+                ):
+                    ranks.append(rank)
+            if metric == "retrieval_hit_rate":
+                return float(bool(ranks))
+            return 1.0 / min(ranks) if ranks else 0.0
+        raise ValueError(f"Unsupported custom metric: {metric}")
+
+    @staticmethod
     def _performance_record(
         evaluation_run: EvaluationRun,
         sample: EvaluationSample,
@@ -451,6 +556,7 @@ class EvaluationService:
         answer: str | None,
         retrieved_contexts: list[str],
         scores: dict[EvaluationMetric, float],
+        custom_metrics: dict[str, float | None],
         started: float,
         issues: list[str],
     ) -> EvaluationResult:
@@ -474,6 +580,8 @@ class EvaluationService:
             answer_relevancy_score=scores.get("answer_relevancy"),
             context_precision_score=scores.get("context_precision"),
             context_recall_score=scores.get("context_recall"),
+            answer_correctness_score=scores.get("answer_correctness"),
+            custom_metrics=custom_metrics,
             execution_time=max(0.0, perf_counter() - started),
             status=status,
             error_message=" ".join(issues)[:1000] if issues else None,
@@ -541,6 +649,15 @@ class EvaluationService:
             average_context_recall=self._average(
                 result.context_recall_score for result in results
             ),
+            average_answer_correctness=self._average(
+                result.answer_correctness_score for result in results
+            ),
+            average_custom_metrics={
+                metric: self._average(
+                    result.custom_metrics.get(metric) for result in results
+                )
+                for metric in sorted(CUSTOM_METRICS)
+            },
             average_execution_time=self._average(
                 result.execution_time for result in results
             ),

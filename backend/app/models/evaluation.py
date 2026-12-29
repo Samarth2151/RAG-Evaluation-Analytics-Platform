@@ -169,6 +169,11 @@ class EvaluationResult(Base):
             name="valid_context_recall_score",
         ),
         CheckConstraint(
+            "answer_correctness_score IS NULL OR "
+            "(answer_correctness_score >= 0 AND answer_correctness_score <= 1)",
+            name="valid_answer_correctness_score",
+        ),
+        CheckConstraint(
             "execution_time IS NULL OR execution_time >= 0",
             name="nonnegative_execution_time",
         ),
@@ -199,6 +204,10 @@ class EvaluationResult(Base):
     answer_relevancy_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     context_precision_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     context_recall_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    answer_correctness_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    custom_metrics: Mapped[dict[str, float | None]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
+    )
     execution_time: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -55,13 +55,15 @@ The API accepts PDF, DOCX, UTF-8 TXT, and Markdown files. The default file limit
 
 Processing now indexes chunks in persistent ChromaDB using Ollama's `nomic-embed-text` model. A failed embedding or vector operation is tracked separately from document extraction, so successfully processed text remains available for retry. Chat retrieves only indexed chunks and instructs the selected LLM to answer from cited source context.
 
+Chat supports semantic vector, BM25 keyword, and hybrid retrieval, configurable top-K and vector weight, optional local BM25 reranking, and recent conversation context. The reranker is a light lexical pass and does not download a separate model. Evaluation and experiment requests can save retrieval strategy, top-K, threshold, reranking, and hybrid weight with their results.
+
 See [docs/api.md](docs/api.md) for the document-index and chat APIs, error responses, and Windows examples.
 
 ### Evaluation datasets and RAGAS
 
 Evaluation datasets and samples are stored in SQLite. Samples contain a question, an optional ground-truth answer, optional expected contexts, and JSON metadata. CSV and JSON imports are validated before any sample is committed. The existing `/evaluations/run` endpoint remains synchronous for API compatibility. The frontend queues evaluations through the background-job API, which sends each dataset question through the same RAG pipeline and scores generated answers and retrieved contexts with the RAGAS 0.4.4 collections API.
 
-The supported metrics are faithfulness, answer relevancy, context precision, and context recall. Context precision and recall require a ground-truth answer; faithfulness requires retrieved context. Inapplicable metrics are left `null`, never replaced with fabricated scores. Provider and individual metric failures are stored on the run or result, allowing partial runs to be inspected. Scores are clamped to the documented 0–1 response range. Configure an evaluator provider/model separately from the generation model with `EVALUATION_PROVIDER` and `EVALUATION_MODEL`; when omitted, the configured chat provider/model is used. Background jobs persist progress and results; if a worker stops mid-operation, startup marks an expired lease failed with an outcome-uncertain warning instead of replaying work automatically.
+The existing faithfulness, answer relevancy, context precision, and context recall metrics remain available. RAGAS Answer Correctness is added, plus application-level Context Relevance, Citation Accuracy, Retrieval Hit Rate, and MRR. Reference-dependent scores remain unavailable when ground truth or expected contexts are absent; no values are fabricated. Provider and individual metric failures are stored on the run or result, allowing partial runs to be inspected. Scores are clamped to the documented 0–1 response range. Configure an evaluator provider/model separately from the generation model with `EVALUATION_PROVIDER` and `EVALUATION_MODEL`; when omitted, the configured chat provider/model is used. Background jobs persist progress and results; if a worker stops mid-operation, startup marks an expired lease failed with an outcome-uncertain warning instead of replaying work automatically.
 
 See [docs/api.md](docs/api.md) for dataset CRUD/import formats, evaluation endpoints, metrics, and PowerShell examples.
 

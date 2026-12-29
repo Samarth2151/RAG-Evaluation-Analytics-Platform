@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.document import Document, DocumentChunk, DocumentIndex
 from app.services.rag.errors import IndexConflictError
@@ -21,6 +21,26 @@ class DocumentIndexRepository:
             select(DocumentChunk)
             .where(DocumentChunk.document_id == document_id)
             .order_by(DocumentChunk.chunk_index)
+        ).all()
+
+    def list_chunks_for_documents(
+        self,
+        session: Session,
+        document_ids: Sequence[str],
+    ) -> Sequence[DocumentChunk]:
+        if not document_ids:
+            return []
+        return session.scalars(
+            select(DocumentChunk)
+            .options(selectinload(DocumentChunk.document))
+            .join(Document, Document.id == DocumentChunk.document_id)
+            .join(DocumentIndex, DocumentIndex.document_id == Document.id)
+            .where(
+                DocumentChunk.document_id.in_(document_ids),
+                DocumentIndex.status == "indexed",
+                Document.status == "processed",
+            )
+            .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
         ).all()
 
     def list_indexed_document_ids(

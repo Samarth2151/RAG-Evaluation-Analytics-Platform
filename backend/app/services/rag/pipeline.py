@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.services.rag.llm import LLMService, NO_CONTEXT_ANSWER, llm_service
+from app.schemas.rag import ConversationMessage
 from app.services.rag.retrieval import (
     RetrievedChunk,
     RetrievalService,
@@ -46,12 +47,24 @@ class RAGPipeline:
         document_ids: Sequence[str] | None = None,
         model: str | None = None,
         provider: Literal["ollama", "gemini"] | None = None,
+        retrieval_strategy: Literal["vector", "hybrid", "bm25"] = "vector",
+        rerank: bool = False,
+        vector_weight: float | None = None,
+        conversation_history: Sequence[ConversationMessage] = (),
     ) -> RAGResult:
         started_at = perf_counter()
         retrieval_started = perf_counter()
+        history_query = [
+            message.content
+            for message in conversation_history
+            if message.role == "user"
+        ][-3:]
+        retrieval_question = " ".join(
+            history_query + [question]
+        )
         retrieved = self.retriever.retrieve(
             session,
-            question,
+            retrieval_question,
             top_k=top_k if top_k is not None else settings.retrieval_top_k,
             similarity_threshold=(
                 similarity_threshold
@@ -59,6 +72,13 @@ class RAGPipeline:
                 else settings.similarity_threshold
             ),
             document_ids=document_ids,
+            strategy=retrieval_strategy,
+            rerank=rerank,
+            vector_weight=(
+                vector_weight
+                if vector_weight is not None
+                else settings.retrieval_vector_weight
+            ),
         )
         retrieval_seconds = perf_counter() - retrieval_started
         generation_seconds: float | None = None
@@ -66,12 +86,21 @@ class RAGPipeline:
         output_tokens: int | None = None
         if retrieved:
             generation_started = perf_counter()
-            generation = self.llm.generate_with_usage(
-                question,
-                retrieved,
-                model=model,
-                provider=provider,
-            )
+            if conversation_history:
+                generation = self.llm.generate_with_usage(
+                    question,
+                    retrieved,
+                    model=model,
+                    provider=provider,
+                    conversation_history=conversation_history,
+                )
+            else:
+                generation = self.llm.generate_with_usage(
+                    question,
+                    retrieved,
+                    model=model,
+                    provider=provider,
+                )
             answer = generation.answer
             generation_seconds = perf_counter() - generation_started
             input_tokens = generation.input_tokens

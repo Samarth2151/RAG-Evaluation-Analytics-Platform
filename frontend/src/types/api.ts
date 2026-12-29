@@ -72,6 +72,15 @@ export interface ChatResponse {
   model: string;
   provider: "ollama" | "gemini";
   response_time: number;
+  retrieval_seconds?: number | null;
+  generation_seconds?: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+}
+
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
 export interface ChatRequest {
@@ -80,6 +89,10 @@ export interface ChatRequest {
   similarity_threshold?: number;
   document_ids?: string[];
   model?: string;
+  retrieval_strategy?: "vector" | "hybrid" | "bm25";
+  rerank?: boolean;
+  vector_weight?: number;
+  conversation_history?: ConversationMessage[];
 }
 
 export interface EvaluationDataset {
@@ -112,7 +125,12 @@ export type EvaluationMetric =
   | "faithfulness"
   | "answer_relevancy"
   | "context_precision"
-  | "context_recall";
+  | "context_recall"
+  | "answer_correctness"
+  | "context_relevance"
+  | "citation_accuracy"
+  | "retrieval_hit_rate"
+  | "retrieval_mrr";
 
 export type EvaluationStatus = "running" | "completed" | "partial" | "failed";
 
@@ -146,6 +164,8 @@ export interface EvaluationResult {
   answer_relevancy_score: number | null;
   context_precision_score: number | null;
   context_recall_score: number | null;
+  answer_correctness_score?: number | null;
+  custom_metrics?: Record<string, number | null>;
   execution_time: number | null;
   status: "completed" | "partial" | "failed";
   error_message: string | null;
@@ -162,6 +182,8 @@ export interface EvaluationSummary {
   average_answer_relevancy: number | null;
   average_context_precision: number | null;
   average_context_recall: number | null;
+  average_answer_correctness?: number | null;
+  average_custom_metrics?: Record<string, number | null>;
   average_execution_time: number | null;
 }
 

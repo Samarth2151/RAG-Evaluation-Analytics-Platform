@@ -33,7 +33,7 @@ import type {
   ModelSelection
 } from "../types/advanced";
 import type { EvaluationDataset } from "../types/api";
-import { formatDate, metricDefinitions, metricValue } from "../utils/format";
+import { evaluationMetricDefinitions, formatDate, metricValue } from "../utils/format";
 
 interface ComparisonHome {
   datasets: EvaluationDataset[];
@@ -46,7 +46,7 @@ const initialModels: ModelSelection[] = [
   { provider: "ollama", model_name: "" },
   { provider: "gemini", model_name: "" }
 ];
-const defaultMetrics = metricDefinitions.map(({ key }) => key);
+const defaultMetrics = evaluationMetricDefinitions.slice(0, 4).map(({ key }) => key);
 const chartColors = ["#818cf8", "#38bdf8", "#34d399", "#fbbf24", "#fb7185"];
 
 export default function ModelComparisonPage() {
@@ -90,7 +90,7 @@ export default function ModelComparisonPage() {
 
   const chartData = useMemo(() => {
     if (!selected) return [];
-    return metricDefinitions.map(({ key, label }) => {
+    return evaluationMetricDefinitions.map(({ key, label }) => {
       const point: Record<string, string | number | null> = { metric: label };
       selected.results.forEach((result, index) => {
         point[`model${index}`] = result.summary
